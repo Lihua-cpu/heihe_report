@@ -101,12 +101,20 @@
         .modal-content h4{margin-bottom:15px}
         .modal-content p{margin:8px 0;font-size:14px}
         .close-btn{background:#1677ff;color:white;border:none;padding:8px 16px;border-radius:4px;margin-top:15px}
+        
+        /* 加载提示样式 */
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #1677ff;
+            font-size: 14px;
+        }
     </style>
 </head>
 <body>
 <div class="header-bar">
     <h1>黑河国欧积压订单数据看板 <span class="tag">当日统计</span></h1>
-    <p>更新时间：<span id="updateTime"></span> | 数据来源：国欧供应链系统</p>
+    <p>更新时间：<span id="updateTime"></span> | 数据来源：data.xlsx</p>
 </div>
 
 <!-- KPI核心指标：仅统计当日数据 -->
@@ -133,6 +141,7 @@
         <h3>积压订单明细（全量）</h3>
         <button class="toggle-btn" onclick="toggleTable()">展开明细</button>
     </div>
+    <div id="loadingTip" class="loading">正在加载data.xlsx数据...</div>
     <table id="orderTableContainer" style="display:none">
         <thead>
             <tr><th>日期</th><th>滞留环节</th><th>订单总数</th><th>仓责订单</th><th>非仓责订单</th><th>已核实</th><th>订单号</th><th>处理方案</th><th>核实率</th><th>操作</th></tr>
@@ -222,7 +231,8 @@
 <script>
 // 全局图表实例
 let rateDayChart, trendDayChart, rateWeekChart, trendWeekChart, rateMonthChart, trendMonthChart, categoryPie;
-const STORAGE_KEY = "orderData";
+// 替换为内存数据存储（不再使用localStorage）
+let orderData = [];
 const pieColor = ['#1677ff','#52c41a','#faad14','#ff4d4f','#722ed1','#13c2c2','#f5222d','#eb2f96'];
 const lineColors = ['#1677ff','#52c41a','#faad14','#ff4d4f'];
 let tableCollapsed = true; // 明细默认收起
@@ -298,11 +308,63 @@ function toggleTable() {
     tableCollapsed = !tableCollapsed;
 }
 
+// ✅ 读取Excel文件数据（核心修改）
+async function loadExcelData() {
+    try {
+        // 读取同目录下的data.xlsx文件
+        const response = await fetch('data.xlsx');
+        if (!response.ok) {
+            throw new Error(`无法加载data.xlsx: ${response.status}`);
+        }
+        const arrayBuffer = await response.arrayBuffer();
+        const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array', cellDates: false });
+        const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true });
+        
+        // 解析Excel数据
+        const parsedData = [];
+        for (let i = 1; i < data.length; i++) {
+            const row = data[i];
+            if (!row[0] || isNaN(row[2])) continue; // 跳过无效行
+            
+            const date = excelDateToJSDate(row[0]);
+            const category = row[1] || '未分类';
+            const total = +row[2];
+            const isResponsible = row[3];
+            const isResolved = row[4];
+            const orderNo = row[5] || "";
+            const solution = row[6] || "";
+            
+            // 自动计算仓责/非仓责数量
+            const pending = isYes(isResponsible) ? total : 0;
+            const processing = isYes(isResponsible) ? 0 : total;
+            // 自动计算已核实数量
+            const resolved = isYes(isResolved) ? total : 0;
+            // 计算核实率
+            const rate = total === 0 ? "0.0%" : ((resolved/total)*100).toFixed(1)+"%";
+            
+            parsedData.push({
+                date, category, total, pending, processing, 
+                resolved, orderNo, solution, rate
+            });
+        }
+        
+        // 存储解析后的数据
+        orderData = parsedData;
+        document.getElementById('loadingTip').style.display = 'none';
+        return parsedData;
+    } catch (error) {
+        console.error('加载Excel数据失败:', error);
+        document.getElementById('loadingTip').innerText = `加载失败: ${error.message}，请检查data.xlsx文件是否存在`;
+        return [];
+    }
+}
+
 // 页面加载初始化
-window.onload = function(){
-    loadData();
-    initCharts();
-    updateAll();
+window.onload = async function(){
+    await loadExcelData(); // 先加载Excel数据
+    initCharts();         // 初始化图表
+    loadData();           // 加载表格数据
+    updateAll();          // 更新所有数据展示
 }
 
 // ✅ 所有图表初始化
@@ -658,9 +720,9 @@ function initCharts(){
     });
 }
 
-// 数据存储相关函数
-function getData(){ return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
-function saveData(data){ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+// 替换原localStorage数据操作函数
+function getData(){ return [...orderData]; }
+function saveData(data){ orderData = [...data]; }
 
 // 加载明细表格数据
 function loadData(){
@@ -835,7 +897,7 @@ function exportExcel(){
 // 清空所有数据函数
 function clearAllData(){
     if(confirm("确定清空所有数据？")){
-        localStorage.removeItem(STORAGE_KEY);
+        orderData = [];
         loadData();updateAll();alert("已清空！");
     }
 }
@@ -908,139 +970,163 @@ function refreshDayCharts(){
     rows.forEach(i=>{
         const date = i.cells[0].innerText;
         const total = +i.cells[2].innerText;
-        const res = +i.cells[5].innerText;
+        const resolved = +i.cells[5].innerText;
         
         if(!dateMap.has(date)){
-            dateMap.set(date,{
-                totalAll:0,       // 每日总积压订单
-                totalResolved:0
-            });
+            dateMap.set(date, {total:0, resolved:0});
         }
-        const dayData = dateMap.get(date);
-        dayData.totalAll += total;
-        dayData.totalResolved += res;
+        const item = dateMap.get(date);
+        item.total += total;
+        item.resolved += resolved;
     });
-
-    // 提取去重后的日期和对应数据，按日期升序排序
-    const dateList = Array.from(dateMap.keys()).sort((a,b)=>new Date(a)-new Date(b));
-    const finishRateData = dateList.map(date=>{
-        const dayData = dateMap.get(date);
-        return dayData.totalAll === 0 ? 0 : ((dayData.totalResolved / dayData.totalAll) * 100).toFixed(1);
+    
+    // 排序日期
+    const sortedDates = Array.from(dateMap.keys()).sort((a,b)=>new Date(a)-new Date(b));
+    const rates = [];
+    const totals = [];
+    
+    sortedDates.forEach(date=>{
+        const item = dateMap.get(date);
+        const rate = item.total === 0 ? 0 : (item.resolved/item.total)*100;
+        rates.push(rate.toFixed(1));
+        totals.push(item.total);
     });
-    const totalAllData = dateList.map(date=>dateMap.get(date).totalAll);
-
+    
     // 更新日度完结率图表
-    rateDayChart.data.labels=dateList;
-    rateDayChart.data.datasets[0].data=finishRateData;
+    rateDayChart.data.labels = sortedDates;
+    rateDayChart.data.datasets[0].data = rates;
     rateDayChart.update();
-
-    // 更新日度积压趋势图表
-    trendDayChart.data.labels=dateList;
-    trendDayChart.data.datasets[0].data=totalAllData;
+    
+    // 更新日度趋势图表
+    trendDayChart.data.labels = sortedDates;
+    trendDayChart.data.datasets[0].data = totals;
     trendDayChart.update();
 }
 
 // ✅ 周度图表刷新
 function refreshWeekCharts(){
     const rows=document.querySelectorAll('#orderTable tr:not(.total-row)');
-    // 按周分组，计算每周汇总数据
     const weekMap = new Map();
+    
     rows.forEach(i=>{
-        const dateStr = i.cells[0].innerText;
-        const date = parseDate(dateStr);
-        const year = date.getFullYear();
-        const week = getWeek(date);
+        const date = i.cells[0].innerText;
+        const d = new Date(date);
+        const year = d.getFullYear();
+        const week = getWeek(d);
         const weekKey = `${year}年第${week}周`;
+        
         const total = +i.cells[2].innerText;
-        const res = +i.cells[5].innerText;
+        const resolved = +i.cells[5].innerText;
         
         if(!weekMap.has(weekKey)){
-            weekMap.set(weekKey,{
-                totalAll:0,       // 每周总积压订单
-                totalResolved:0,
-                sortKey: year * 100 + week // 用于排序
-            });
+            weekMap.set(weekKey, {total:0, resolved:0});
         }
-        const weekData = weekMap.get(weekKey);
-        weekData.totalAll += total;
-        weekData.totalResolved += res;
+        const item = weekMap.get(weekKey);
+        item.total += total;
+        item.resolved += resolved;
     });
-
-    // 提取去重后的周数和对应数据，按时间升序排序
-    const weekList = Array.from(weekMap.keys()).sort((a,b)=>weekMap.get(a).sortKey - weekMap.get(b).sortKey);
-    const finishRateData = weekList.map(weekKey=>{
-        const weekData = weekMap.get(weekKey);
-        return weekData.totalAll === 0 ? 0 : ((weekData.totalResolved / weekData.totalAll) * 100).toFixed(1);
+    
+    // 排序周数
+    const sortedWeeks = Array.from(weekMap.keys()).sort((a,b)=>{
+        const yearA = parseInt(a.match(/(\d+)年/)[1]);
+        const weekA = parseInt(a.match(/第(\d+)周/)[1]);
+        const yearB = parseInt(b.match(/(\d+)年/)[1]);
+        const weekB = parseInt(b.match(/第(\d+)周/)[1]);
+        if(yearA !== yearB) return yearA - yearB;
+        return weekA - weekB;
     });
-    const totalAllData = weekList.map(weekKey=>weekMap.get(weekKey).totalAll);
-
+    
+    const rates = [];
+    const totals = [];
+    
+    sortedWeeks.forEach(week=>{
+        const item = weekMap.get(week);
+        const rate = item.total === 0 ? 0 : (item.resolved/item.total)*100;
+        rates.push(rate.toFixed(1));
+        totals.push(item.total);
+    });
+    
     // 更新周度完结率图表
-    rateWeekChart.data.labels=weekList;
-    rateWeekChart.data.datasets[0].data=finishRateData;
+    rateWeekChart.data.labels = sortedWeeks;
+    rateWeekChart.data.datasets[0].data = rates;
     rateWeekChart.update();
-
-    // 更新周度积压趋势图表
-    trendWeekChart.data.labels=weekList;
-    trendWeekChart.data.datasets[0].data=totalAllData;
+    
+    // 更新周度趋势图表
+    trendWeekChart.data.labels = sortedWeeks;
+    trendWeekChart.data.datasets[0].data = totals;
     trendWeekChart.update();
 }
 
 // ✅ 月度图表刷新
 function refreshMonthCharts(){
     const rows=document.querySelectorAll('#orderTable tr:not(.total-row)');
-    // 按月分组，计算每月汇总数据
     const monthMap = new Map();
+    
     rows.forEach(i=>{
-        const dateStr = i.cells[0].innerText;
-        const date = parseDate(dateStr);
-        const year = date.getFullYear();
-        const month = date.getMonth() + 1;
-        const monthKey = `${year}年${month}月`;
+        const date = i.cells[0].innerText;
+        const d = new Date(date);
+        const monthKey = `${d.getFullYear()}年${d.getMonth()+1}月`;
+        
         const total = +i.cells[2].innerText;
-        const res = +i.cells[5].innerText;
+        const resolved = +i.cells[5].innerText;
         
         if(!monthMap.has(monthKey)){
-            monthMap.set(monthKey,{
-                totalAll:0,       // 每月总积压订单
-                totalResolved:0,
-                sortKey: year * 100 + month // 用于排序
-            });
+            monthMap.set(monthKey, {total:0, resolved:0});
         }
-        const monthData = monthMap.get(monthKey);
-        monthData.totalAll += total;
-        monthData.totalResolved += res;
+        const item = monthMap.get(monthKey);
+        item.total += total;
+        item.resolved += resolved;
     });
-
-    // 提取去重后的月份和对应数据，按时间升序排序
-    const monthList = Array.from(monthMap.keys()).sort((a,b)=>monthMap.get(a).sortKey - monthMap.get(b).sortKey);
-    const finishRateData = monthList.map(monthKey=>{
-        const monthData = monthMap.get(monthKey);
-        return monthData.totalAll === 0 ? 0 : ((monthData.totalResolved / monthData.totalAll) * 100).toFixed(1);
+    
+    // 排序月份
+    const sortedMonths = Array.from(monthMap.keys()).sort((a,b)=>{
+        const yearA = parseInt(a.match(/(\d+)年/)[1]);
+        const monthA = parseInt(a.match(/(\d+)月/)[1]);
+        const yearB = parseInt(b.match(/(\d+)年/)[1]);
+        const monthB = parseInt(b.match(/(\d+)月/)[1]);
+        if(yearA !== yearB) return yearA - yearB;
+        return monthA - monthB;
     });
-    const totalAllData = monthList.map(monthKey=>monthMap.get(monthKey).totalAll);
-
+    
+    const rates = [];
+    const totals = [];
+    
+    sortedMonths.forEach(month=>{
+        const item = monthMap.get(month);
+        const rate = item.total === 0 ? 0 : (item.resolved/item.total)*100;
+        rates.push(rate.toFixed(1));
+        totals.push(item.total);
+    });
+    
     // 更新月度完结率图表
-    rateMonthChart.data.labels=monthList;
-    rateMonthChart.data.datasets[0].data=finishRateData;
+    rateMonthChart.data.labels = sortedMonths;
+    rateMonthChart.data.datasets[0].data = rates;
     rateMonthChart.update();
-
-    // 更新月度积压趋势图表
-    trendMonthChart.data.labels=monthList;
-    trendMonthChart.data.datasets[0].data=totalAllData;
+    
+    // 更新月度趋势图表
+    trendMonthChart.data.labels = sortedMonths;
+    trendMonthChart.data.datasets[0].data = totals;
     trendMonthChart.update();
 }
 
-// 滞留环节饼图刷新
+// ✅ 饼图刷新
 function refreshPieChart(){
-    const list=getData();
-    const catMap={};
-    list.forEach(i=>{
-        const cat=i.category || '未分类';
-        if(!catMap[cat]) catMap[cat] = 0;
-        catMap[cat] += +i.total;
+    const rows=document.querySelectorAll('#orderTable tr:not(.total-row)');
+    const categoryMap = new Map();
+    
+    rows.forEach(i=>{
+        const category = i.cells[1].innerText || '未分类';
+        const total = +i.cells[2].innerText;
+        
+        if(!categoryMap.has(category)){
+            categoryMap.set(category, 0);
+        }
+        categoryMap.set(category, categoryMap.get(category) + total);
     });
-    categoryPie.data.labels = Object.keys(catMap);
-    categoryPie.data.datasets[0].data = Object.values(catMap);
+    
+    // 更新饼图数据
+    categoryPie.data.labels = Array.from(categoryMap.keys());
+    categoryPie.data.datasets[0].data = Array.from(categoryMap.values());
     categoryPie.update();
 }
 </script>
