@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>黑河国欧积压订单数据看板</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft Yahei",sans-serif}
+        body{background:#f0f2f5;padding:20px}
+        .header-bar{background:linear-gradient(90deg,#1677ff,#36cfc9);color:white;padding:20px;border-radius:8px;margin-bottom:20px}
+        .header-bar h1{font-size:20px;margin-bottom:8px}
+        .header-bar p{font-size:12px;opacity:0.9}
+        .header-bar .tag{background:rgba(255,255,255,0.2);padding:2px 8px;border-radius:4px;font-size:12px;margin-left:10px}
+
+        .kpi-container{display:grid;grid-template-columns:repeat(6,1fr);gap:15px;margin-bottom:20px}
+        .kpi-card{background:white;padding:20px;border-radius:8px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,0.05)}
+        .kpi-value{font-size:24px;font-weight:bold;color:#1677ff;margin-bottom:8px}
+        .kpi-label{font-size:12px;color:#666}
+
+        .pie-section{background:white;border-radius:8px;padding:20px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,0.05)}
+        .pie-section h3{font-size:16px;margin-bottom:15px;color:#333;border-left:3px solid #1677ff;padding-left:8px}
+        .pie-wrap{max-width:600px;margin:0 auto}
+
+        .table-section{background:white;border-radius:8px;padding:20px;margin-bottom:20px}
+        .table-section-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
+        .table-section h3{font-size:16px;color:#333;border-left:3px solid #1677ff;padding-left:8px;margin:0}
+        .toggle-btn{background:#1677ff;color:white;border:none;padding:6px 12px;border-radius:4px;cursor:pointer}
+        table{width:100%;border-collapse:collapse}
+        th,td{padding:12px;text-align:center;border-bottom:1px solid #eee;font-size:13px}
+        th{background-color:#fafafa;color:#666}
+        .btn-edit{background:#faad14;color:white;border:none;padding:6px 10px;border-radius:4px;margin-right:5px;cursor:pointer}
+        .btn-delete{background:#ff4d4f;color:white;border:none;padding:6px 10px;border-radius:4px;cursor:pointer}
+        .btn-view{background:#1677ff;color:white;border:none;padding:6px 10px;border-radius:4px;cursor:pointer}
+        .btn-add{background:#52c41a;color:white;border:none;padding:8px 16px;border-radius:4px;margin-top:15px;margin-right:10px;cursor:pointer}
+        .btn-import{background:#1677ff;color:white;border:none;padding:8px 16px;border-radius:4px;margin-top:15px;margin-right:10px;cursor:pointer}
+        .btn-export,.btn-template{background:#722ed1;color:white;border:none;padding:8px 16px;border-radius:4px;margin-top:15px;margin-right:10px;cursor:pointer}
+        .btn-clear{background:#ff7a45;color:white;border:none;padding:8px 16px;border-radius:4px;margin-top:15px;cursor:pointer}
+        .total-row{background:#e6f7ff;font-weight:bold}
+        .import-tip{font-size:12px;color:#666;margin-top:8px}
+        input[type="file"]{display:none}
+
+        /* 图表容器统一规范 */
+        .chart-row{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:0}
+        .chart-card{background:white;padding:20px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.05)}
+        .chart-card h4{font-size:14px;margin-bottom:15px;color:#333}
+        /* 图表Canvas清晰度优化 */
+        .chart-card canvas{
+            width: 100% !important;
+            height: 400px !important;
+            max-height: 400px;
+            display: block;
+        }
+
+        /* 可折叠容器样式（新增） */
+        .collapsible-container {
+            margin-bottom: 20px;
+            border-radius: 8px;
+            background: #fff;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+            overflow: hidden;
+        }
+        .collapsible-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 20px;
+            border-bottom: 1px solid #f0f2f5;
+        }
+        .collapsible-header h3 {
+            font-size: 16px;
+            color: #333;
+            margin: 0;
+            border-left: 3px solid #1677ff;
+            padding-left: 8px;
+        }
+        .collapsible-btn {
+            background: #1677ff;
+            color: #fff;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: background 0.2s ease;
+        }
+        .collapsible-btn:hover {
+            background: #4096ff;
+        }
+        .collapsible-content {
+            padding: 20px;
+            transition: all 0.3s ease;
+        }
+        .collapsible-content.collapsed {
+            display: none;
+        }
+
+        .modal{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);display:none;justify-content:center;align-items:center}
+        .modal-content{background:white;width:500px;padding:30px;border-radius:10px}
+        .modal-content h4{margin-bottom:15px}
+        .modal-content p{margin:8px 0;font-size:14px}
+        .close-btn{background:#1677ff;color:white;border:none;padding:8px 16px;border-radius:4px;margin-top:15px}
+    </style>
+</head>
+<body>
+<div class="header-bar">
+    <h1>黑河国欧积压订单数据看板 <span class="tag">当日统计</span></h1>
+    <p>更新时间：<span id="updateTime"></span> | 数据来源：国欧供应链系统</p>
+</div>
+
+<!-- KPI核心指标：仅统计当日数据 -->
+<div class="kpi-container">
+    <div class="kpi-card"><div class="kpi-value" id="allTotalOrders">0</div><div class="kpi-label">当日总积压订单</div></div>
+    <div class="kpi-card"><div class="kpi-value" id="currentTotalOrders">0</div><div class="kpi-label">当日当前总积压订单</div></div>
+    <div class="kpi-card"><div class="kpi-value" id="pendingOrders">0</div><div class="kpi-label">当日仓责订单</div></div>
+    <div class="kpi-card"><div class="kpi-value" id="processingOrders">0</div><div class="kpi-label">当日非仓责订单</div></div>
+    <div class="kpi-card"><div class="kpi-value" id="resolvedOrders">0</div><div class="kpi-label">当日已核实订单</div></div>
+    <div class="kpi-card"><div class="kpi-value" id="resolveRate">0%</div><div class="kpi-label">当日核实率</div></div>
+</div>
+
+<!-- 滞留环节占比饼图 -->
+<div class="pie-section">
+    <h3>📦 滞留环节订单占比</h3>
+    <div class="pie-wrap">
+        <canvas id="categoryPie"></canvas>
+    </div>
+</div>
+
+<!-- 积压订单明细表格：默认收起，全量数据展示 -->
+<div class="table-section">
+    <div class="table-section-header">
+        <h3>积压订单明细（全量）</h3>
+        <button class="toggle-btn" onclick="toggleTable()">展开明细</button>
+    </div>
+    <table id="orderTableContainer" style="display:none">
+        <thead>
+            <tr><th>日期</th><th>滞留环节</th><th>订单总数</th><th>仓责订单</th><th>非仓责订单</th><th>已核实</th><th>订单号</th><th>处理方案</th><th>核实率</th><th>操作</th></tr>
+        </thead>
+        <tbody id="orderTable">
+            <tr class="total-row"><td>总计</td><td>-</td><td>0</td><td>0</td><td>0</td><td>0</td><td>-</td><td>-</td><td>0%</td><td>-</td></tr>
+        </tbody>
+    </table>
+    <button class="btn-add" onclick="addData()">增加数据</button>
+    <button class="btn-import" onclick="document.getElementById('fileInput').click()">导入文件</button>
+    <button class="btn-template" onclick="downloadTemplate()">下载导入模板</button>
+    <button class="btn-export" onclick="exportExcel()">导出明细</button>
+    <button class="btn-clear" onclick="clearAllData()">清空所有数据</button>
+    <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" onchange="importFile(this)">
+    <p class="import-tip">支持格式：.xlsx / .xls / .csv | 表格列顺序：日期、滞留环节、订单总数、仓责订单(是/否)、已核实(是/否)、订单号、处理方案</p>
+</div>
+
+<!-- 第一行：日度核心图表 -->
+<div class="chart-row">
+    <div class="chart-card">
+        <h4>异常单完结率（日度）</h4>
+        <canvas id="rateDayChart"></canvas>
+    </div>
+    <div class="chart-card">
+        <h4>积压订单趋势（日度）</h4>
+        <canvas id="trendDayChart"></canvas>
+    </div>
+</div>
+
+<!-- 周度数据统计：可折叠（新增） -->
+<div class="collapsible-container">
+    <div class="collapsible-header">
+        <h3>📅 周度数据统计</h3>
+        <button class="collapsible-btn" onclick="toggleCollapsible(this)">收起</button>
+    </div>
+    <div class="collapsible-content">
+        <div class="chart-row">
+            <div class="chart-card">
+                <h4>异常单完结率（周度）</h4>
+                <canvas id="rateWeekChart"></canvas>
+            </div>
+            <div class="chart-card">
+                <h4>积压订单趋势（周度）</h4>
+                <canvas id="trendWeekChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 月度数据统计：可折叠（新增） -->
+<div class="collapsible-container">
+    <div class="collapsible-header">
+        <h3>📆 月度数据统计</h3>
+        <button class="collapsible-btn" onclick="toggleCollapsible(this)">收起</button>
+    </div>
+    <div class="collapsible-content">
+        <div class="chart-row">
+            <div class="chart-card">
+                <h4>异常单完结率（月度）</h4>
+                <canvas id="rateMonthChart"></canvas>
+            </div>
+            <div class="chart-card">
+                <h4>积压订单趋势（月度）</h4>
+                <canvas id="trendMonthChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 详情弹窗 -->
+<div id="detailModal" class="modal">
+    <div class="modal-content">
+        <h4>订单明细详情</h4>
+        <p id="detailDate"></p>
+        <p id="detailCategory"></p>
+        <p id="detailTotal"></p>
+        <p id="detailPending"></p>
+        <p id="detailProcessing"></p>
+        <p id="detailResolved"></p>
+        <p id="detailOrderNo"></p>
+        <p id="detailSolution"></p>
+        <p id="detailRate"></p>
+        <button class="close-btn" onclick="closeModal()">关闭</button>
+    </div>
+</div>
+
+<script>
+// 全局图表实例
+let rateDayChart, trendDayChart, rateWeekChart, trendWeekChart, rateMonthChart, trendMonthChart, categoryPie;
+const STORAGE_KEY = "orderData";
+const pieColor = ['#1677ff','#52c41a','#faad14','#ff4d4f','#722ed1','#13c2c2','#f5222d','#eb2f96'];
+const lineColors = ['#1677ff','#52c41a','#faad14','#ff4d4f'];
+let tableCollapsed = true; // 明细默认收起
+const dpr = window.devicePixelRatio || 2; // 高DPI适配，默认2倍分辨率
+
+// ✅ 可折叠容器切换函数（新增）
+function toggleCollapsible(btn) {
+    const content = btn.parentElement.nextElementSibling;
+    content.classList.toggle('collapsed');
+    btn.innerText = content.classList.contains('collapsed') ? '展开' : '收起';
+}
+
+// ✅ 辅助函数：获取当前日期，格式YYYY-MM-DD
+function getCurrentDate() {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+// ✅ 辅助函数：判断是否为是（兼容是/YES/1等格式）
+function isYes(val) {
+    if (!val) return false;
+    const str = String(val).trim().toLowerCase();
+    return str === '是' || str === 'yes' || str === '1' || str === 'true';
+}
+
+// ✅ 辅助函数：Excel日期序列号转正常日期
+function excelDateToJSDate(serial) {
+    if (!serial || serial === '') return '';
+    if (typeof serial === 'string' && serial.includes('-')) return serial;
+    const serialNum = Number(serial);
+    if (isNaN(serialNum)) return serial;
+    const utcDays = Math.floor(serialNum - 25569);
+    const utcValue = utcDays * 86400;
+    const date = new Date(utcValue * 1000);
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+// ✅ 辅助函数：日期字符串转Date对象
+function parseDate(dateStr) {
+    if (!dateStr) return new Date();
+    if (!isNaN(Number(dateStr))) {
+        const serial = Number(dateStr);
+        const utcDays = Math.floor(serial - 25569);
+        return new Date(utcDays * 86400 * 1000);
+    }
+    return new Date(dateStr);
+}
+
+// ✅ 辅助函数：计算日期所属的周数
+function getWeek(d) {
+    const firstDay = new Date(d.getFullYear(), 0, 1);
+    const day = (d.getTime() - firstDay.getTime()) / (24 * 60 * 60 * 1000);
+    return Math.ceil((day + firstDay.getDay() + 1) / 7);
+}
+
+// ✅ 明细表格折叠/展开逻辑
+function toggleTable() {
+    const table = document.getElementById('orderTableContainer');
+    const btn = document.querySelector('.table-section .toggle-btn');
+    if (tableCollapsed) {
+        table.style.display = 'table';
+        btn.innerText = '收起明细';
+    } else {
+        table.style.display = 'none';
+        btn.innerText = '展开明细';
+    }
+    tableCollapsed = !tableCollapsed;
+}
+
+// 页面加载初始化
+window.onload = function(){
+    loadData();
+    initCharts();
+    updateAll();
+}
+
+// ✅ 所有图表初始化
+function initCharts(){
+    // 通用图表配置
+    const commonConfig = {
+        responsive: true,
+        maintainAspectRatio: false,
+        devicePixelRatio: dpr,
+        font: {
+            family: 'Microsoft Yahei',
+            size: 12,
+            weight: 'normal'
+        },
+        plugins: {
+            tooltip: {
+                titleFont: {
+                    family: 'Microsoft Yahei',
+                    size: 14,
+                    weight: 'bold'
+                },
+                bodyFont: {
+                    family: 'Microsoft Yahei',
+                    size: 12
+                },
+                padding: 12,
+                cornerRadius: 4,
+                backgroundColor: 'rgba(0,0,0,0.7)'
+            }
+        },
+        scales: {
+            x: {
+                ticks: {
+                    font: {
+                        family: 'Microsoft Yahei',
+                        size: 11,
+                        weight: 'normal'
+                    },
+                    autoSkip: true,
+                    maxTicksLimit: 10,
+                    autoSkipPadding: 20,
+                    maxRotation: 45,
+                    minRotation: 45,
+                    padding: 10
+                },
+                grid: {
+                    display: false
+                }
+            },
+            y: {
+                ticks: {
+                    font: {
+                        family: 'Microsoft Yahei',
+                        size: 11,
+                        weight: 'normal'
+                    },
+                    padding: 10
+                },
+                grid: {
+                    color: 'rgba(0,0,0,0.04)',
+                    borderDash: [3,3],
+                    lineWidth: 1
+                }
+            }
+        }
+    };
+
+    // 1. 日度异常单完结率折线图
+    const rateDayCtx = document.getElementById('rateDayChart').getContext('2d');
+    rateDayChart = new Chart(rateDayCtx,{
+        type:'line',
+        data:{labels:[],datasets:[{
+            label:'日度完结率',
+            data:[],
+            borderColor:'#1677ff',
+            backgroundColor:'rgba(22,119,255,0.12)',
+            fill:true,
+            tension:0.25,
+            borderWidth: 4,
+            pointRadius: 6,
+            pointHoverRadius: 8,
+            pointBackgroundColor: '#1677ff',
+            pointBorderColor: '#ffffff',
+            pointBorderWidth: 3,
+        }]},
+        options:{
+            ...commonConfig,
+            scales:{
+                ...commonConfig.scales,
+                y:{
+                    ...commonConfig.scales.y,
+                    beginAtZero:true,
+                    max:100,
+                    ticks:{
+                        ...commonConfig.scales.y.ticks,
+                        callback:v=>v+'%'
+                    }
+                }
+            },
+            plugins:{
+                ...commonConfig.plugins,
+                legend:{display:false},
+                tooltip:{
+                    ...commonConfig.plugins.tooltip,
+                    callbacks:{
+                        label:ctx=>`${ctx.dataset.label}：${ctx.raw}%`
+                    }
+                }
+            }
+        }
+    });
+
+    // 2. 日度积压订单趋势折线图
+    const trendDayCtx = document.getElementById('trendDayChart').getContext('2d');
+    trendDayChart = new Chart(trendDayCtx,{
+        type:'line',
+        data:{labels:[],datasets:[{
+            label:'每日总积压订单',
+            data:[],
+            borderColor:'#1677ff',
+            backgroundColor:'rgba(22,119,255,0.12)',
+            fill:true,
+            tension:0.25,
+            borderWidth: 4,
+            pointRadius: 6,
+            pointHoverRadius: 8,
+            pointBackgroundColor: '#1677ff',
+            pointBorderColor: '#ffffff',
+            pointBorderWidth: 3,
+        }]},
+        options:{
+            ...commonConfig,
+            scales:{
+                ...commonConfig.scales,
+                y:{
+                    ...commonConfig.scales.y,
+                    beginAtZero:true
+                }
+            },
+            plugins:{
+                ...commonConfig.plugins,
+                legend:{display:true,position:'top',labels:{font:{family:'Microsoft Yahei',size:12,weight:'normal'}}}
+            }
+        }
+    });
+
+    // 3. 周度异常单完结率折线图
+    const rateWeekCtx = document.getElementById('rateWeekChart').getContext('2d');
+    rateWeekChart = new Chart(rateWeekCtx,{
+        type:'line',
+        data:{labels:[],datasets:[{
+            label:'周度完结率',
+            data:[],
+            borderColor:'#52c41a',
+            backgroundColor:'rgba(82,196,26,0.12)',
+            fill:true,
+            tension:0.25,
+            borderWidth: 4,
+            pointRadius: 6,
+            pointHoverRadius: 8,
+            pointBackgroundColor: '#52c41a',
+            pointBorderColor: '#ffffff',
+            pointBorderWidth: 3,
+        }]},
+        options:{
+            ...commonConfig,
+            scales:{
+                ...commonConfig.scales,
+                y:{
+                    ...commonConfig.scales.y,
+                    beginAtZero:true,
+                    max:100,
+                    ticks:{
+                        ...commonConfig.scales.y.ticks,
+                        callback:v=>v+'%'
+                    }
+                }
+            },
+            plugins:{
+                ...commonConfig.plugins,
+                legend:{display:false},
+                tooltip:{
+                    ...commonConfig.plugins.tooltip,
+                    callbacks:{
+                        label:ctx=>`${ctx.dataset.label}：${ctx.raw}%`
+                    }
+                }
+            }
+        }
+    });
+
+    // 4. 周度积压订单趋势折线图
+    const trendWeekCtx = document.getElementById('trendWeekChart').getContext('2d');
+    trendWeekChart = new Chart(trendWeekCtx,{
+        type:'line',
+        data:{labels:[],datasets:[{
+            label:'每周总积压订单',
+            data:[],
+            borderColor:'#52c41a',
+            backgroundColor:'rgba(82,196,26,0.12)',
+            fill:true,
+            tension:0.25,
+            borderWidth: 4,
+            pointRadius: 6,
+            pointHoverRadius: 8,
+            pointBackgroundColor: '#52c41a',
+            pointBorderColor: '#ffffff',
+            pointBorderWidth: 3,
+        }]},
+        options:{
+            ...commonConfig,
+            scales:{
+                ...commonConfig.scales,
+                y:{
+                    ...commonConfig.scales.y,
+                    beginAtZero:true
+                }
+            },
+            plugins:{
+                ...commonConfig.plugins,
+                legend:{display:true,position:'top',labels:{font:{family:'Microsoft Yahei',size:12,weight:'normal'}}}
+            }
+        }
+    });
+
+    // 5. 月度异常单完结率折线图
+    const rateMonthCtx = document.getElementById('rateMonthChart').getContext('2d');
+    rateMonthChart = new Chart(rateMonthCtx,{
+        type:'line',
+        data:{labels:[],datasets:[{
+            label:'月度完结率',
+            data:[],
+            borderColor:'#faad14',
+            backgroundColor:'rgba(250,173,20,0.12)',
+            fill:true,
+            tension:0.25,
+            borderWidth: 4,
+            pointRadius: 6,
+            pointHoverRadius: 8,
+            pointBackgroundColor: '#faad14',
+            pointBorderColor: '#ffffff',
+            pointBorderWidth: 3,
+        }]},
+        options:{
+            ...commonConfig,
+            scales:{
+                ...commonConfig.scales,
+                y:{
+                    ...commonConfig.scales.y,
+                    beginAtZero:true,
+                    max:100,
+                    ticks:{
+                        ...commonConfig.scales.y.ticks,
+                        callback:v=>v+'%'
+                    }
+                }
+            },
+            plugins:{
+                ...commonConfig.plugins,
+                legend:{display:false},
+                tooltip:{
+                    ...commonConfig.plugins.tooltip,
+                    callbacks:{
+                        label:ctx=>`${ctx.dataset.label}：${ctx.raw}%`
+                    }
+                }
+            }
+        }
+    });
+
+    // 6. 月度积压订单趋势折线图
+    const trendMonthCtx = document.getElementById('trendMonthChart').getContext('2d');
+    trendMonthChart = new Chart(trendMonthCtx,{
+        type:'line',
+        data:{labels:[],datasets:[{
+            label:'每月总积压订单',
+            data:[],
+            borderColor:'#faad14',
+            backgroundColor:'rgba(250,173,20,0.12)',
+            fill:true,
+            tension:0.25,
+            borderWidth: 4,
+            pointRadius: 6,
+            pointHoverRadius: 8,
+            pointBackgroundColor: '#faad14',
+            pointBorderColor: '#ffffff',
+            pointBorderWidth: 3,
+        }]},
+        options:{
+            ...commonConfig,
+            scales:{
+                ...commonConfig.scales,
+                y:{
+                    ...commonConfig.scales.y,
+                    beginAtZero:true
+                }
+            },
+            plugins:{
+                ...commonConfig.plugins,
+                legend:{display:true,position:'top',labels:{font:{family:'Microsoft Yahei',size:12,weight:'normal'}}}
+            }
+        }
+    });
+
+    // 7. 滞留环节占比饼图
+    const pieCtx = document.getElementById('categoryPie').getContext('2d');
+    categoryPie = new Chart(pieCtx,{
+        type:'pie',
+        data:{labels:[],datasets:[{
+            data:[],
+            backgroundColor:pieColor,
+            borderWidth: 3,
+            borderColor: '#ffffff'
+        }]},
+        options:{
+            responsive:true,
+            maintainAspectRatio: false,
+            devicePixelRatio: dpr,
+            plugins:{
+                legend:{
+                    position:'bottom',
+                    labels:{
+                        font:{
+                            family:'Microsoft Yahei',
+                            size:12
+                        },
+                        padding: 15
+                    }
+                },
+                tooltip:{
+                    titleFont: {
+                        family: 'Microsoft Yahei',
+                        size: 14,
+                        weight: 'bold'
+                    },
+                    bodyFont: {
+                        family: 'Microsoft Yahei',
+                        size: 12
+                    },
+                    padding: 12,
+                    cornerRadius: 4,
+                    backgroundColor: 'rgba(0,0,0,0.7)',
+                    callbacks:{
+                        label:ctx=>{
+                            const total = ctx.dataset.data.reduce((a,b)=>a+b,0);
+                            const per = total>0?((ctx.raw/total)*100).toFixed(1):0;
+                            return `${ctx.label}：${ctx.raw}单 (${per}%)`;
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+// 数据存储相关函数
+function getData(){ return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+function saveData(data){ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+
+// 加载明细表格数据
+function loadData(){
+    const list = getData();
+    const table = document.getElementById('orderTable');
+    const totalRow = table.querySelector('.total-row');
+    table.innerHTML = '';
+    list.forEach(item=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+        <td>${item.date}</td>
+        <td>${item.category || '未分类'}</td>
+        <td>${item.total}</td>
+        <td>${item.pending}</td>
+        <td>${item.processing}</td>
+        <td>${item.resolved}</td>
+        <td>${item.orderNo || '-'}</td>
+        <td>${item.solution || '-'}</td>
+        <td>${item.rate}</td>
+        <td>
+            <button class="btn-view" onclick="viewDetail(this)">查看</button>
+            <button class="btn-edit" onclick="editCurrentRow(this)">编辑</button>
+            <button class="btn-delete" onclick="deleteCurrentRow(this)">删除</button>
+        </td>`;
+        table.appendChild(tr);
+    });
+    table.appendChild(totalRow);
+}
+
+// 详情查看相关函数
+function viewDetail(btn){
+    const tr = btn.closest('tr');
+    const date = tr.cells[0].innerText;
+    const category = tr.cells[1].innerText;
+    const item = getData().find(i=>i.date===date && (i.category || '未分类')===category);
+    document.getElementById('detailDate').innerText="日期："+item.date;
+    document.getElementById('detailCategory').innerText="滞留环节："+(item.category || '未分类');
+    document.getElementById('detailTotal').innerText="订单总数："+item.total;
+    document.getElementById('detailPending').innerText="仓责订单："+item.pending;
+    document.getElementById('detailProcessing').innerText="非仓责订单："+item.processing;
+    document.getElementById('detailResolved').innerText="已核实："+item.resolved;
+    document.getElementById('detailOrderNo').innerText="订单号："+(item.orderNo || '-');
+    document.getElementById('detailSolution').innerText="处理方案："+(item.solution || '-');
+    document.getElementById('detailRate').innerText="核实率："+item.rate;
+    document.getElementById('detailModal').style.display="flex";
+}
+function closeModal(){ document.getElementById('detailModal').style.display="none"; }
+
+// 新增数据函数
+function addData(){
+    const currentDate = getCurrentDate();
+    const date=prompt("日期",currentDate);
+    const category=prompt("滞留环节","异常件");
+    const total=+prompt("订单总数");
+    const isResponsible=prompt("是否仓责订单（是/否）","否");
+    const isResolved=prompt("是否已核实（是/否）","否");
+    const orderNo=prompt("订单号（选填）","");
+    const solution=prompt("处理方案（选填）","");
+    if(!date||isNaN(total))return;
+    
+    // 自动计算仓责/非仓责数量
+    const pending = isYes(isResponsible) ? total : 0;
+    const processing = isYes(isResponsible) ? 0 : total;
+    // 自动计算已核实数量：是则取订单总数，否则为0
+    const resolved = isYes(isResolved) ? total : 0;
+    
+    // 核实率计算：已核实 ÷ 总积压订单
+    const rate= total === 0 ? "0.0%" : ((resolved/total)*100).toFixed(1)+"%";
+    const list=getData();
+    list.unshift({date,category,total,pending,processing,resolved,orderNo,solution,rate});
+    saveData(list);loadData();updateAll();
+}
+
+// 删除数据函数
+function deleteCurrentRow(btn){
+    if(!confirm("确认删除？"))return;
+    const tr = btn.closest('tr');
+    const date = tr.cells[0].innerText;
+    const category = tr.cells[1].innerText;
+    let list = getData();
+    list = list.filter(i=>!(i.date===date && (i.category || '未分类')===category));
+    saveData(list);loadData();updateAll();
+}
+
+// 编辑数据函数
+function editCurrentRow(btn){
+    const tr = btn.closest('tr');
+    const date = tr.cells[0].innerText;
+    const category = tr.cells[1].innerText;
+    const item = getData().find(i=>i.date===date && (i.category || '未分类')===category);
+    
+    const nd=prompt("日期",item.date);
+    const nc=prompt("滞留环节",item.category);
+    const nt=+prompt("订单总数",item.total);
+    // 回显当前是否仓责
+    const currentIsResponsible = item.pending > 0 ? "是" : "否";
+    const nis=prompt("是否仓责订单（是/否）",currentIsResponsible);
+    // 回显当前是否已核实
+    const currentIsResolved = item.resolved > 0 ? "是" : "否";
+    const nir=prompt("是否已核实（是/否）",currentIsResolved);
+    const nno=prompt("订单号（选填）",item.orderNo || "");
+    const nsol=prompt("处理方案（选填）",item.solution || "");
+    
+    if(!nd||isNaN(nt))return;
+    
+    // 自动计算仓责/非仓责数量
+    const np = isYes(nis) ? nt : 0;
+    const npr = isYes(nis) ? 0 : nt;
+    // 自动计算已核实数量：是则取订单总数，否则为0
+    const nr = isYes(nir) ? nt : 0;
+    
+    // 核实率计算：已核实 ÷ 总积压订单
+    item.rate= nt === 0 ? "0.0%" : ((nr/nt)*100).toFixed(1)+"%";
+    item.date=nd;item.category=nc;item.total=nt;item.pending=np;item.processing=npr;item.resolved=nr;item.orderNo=nno;item.solution=nsol;
+    saveData(getData());loadData();updateAll();
+}
+
+// 导入文件函数
+function importFile(input){
+    const file=input.files[0];if(!file)return;
+    const r=new FileReader();
+    r.onload=e=>{
+        const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array',cellDates:false});
+        const data=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true});
+        const list=getData();
+        for(let i=1;i<data.length;i++){
+            const row=data[i];
+            if(!row[0] || isNaN(row[2])) continue;
+            const d = excelDateToJSDate(row[0]);
+            const cat=row[1] || '未分类';
+            const t=+row[2];
+            const isResponsible=row[3];
+            const isResolved=row[4];
+            const orderNo=row[5]||"";
+            const solution=row[6]||"";
+            
+            // 自动计算仓责/非仓责数量
+            const pending = isYes(isResponsible) ? t : 0;
+            const processing = isYes(isResponsible) ? 0 : t;
+            // 自动计算已核实数量：是则取订单总数，否则为0
+            const resolved = isYes(isResolved) ? t : 0;
+            
+            // 核实率计算：已核实 ÷ 总积压订单
+            const rate= t === 0 ? "0.0%" : ((resolved/t)*100).toFixed(1)+"%";
+            list.unshift({date:d,category:cat,total:t,pending:pending,processing:processing,resolved:resolved,orderNo:orderNo,solution:solution,rate:rate});
+        }
+        saveData(list);loadData();updateAll();alert("导入成功！日期已自动转换，仓责/已核实已自动计算，订单号/处理方案已留存");
+    }
+    r.readAsArrayBuffer(file);input.value="";
+}
+
+// 下载导入模板函数
+function downloadTemplate(){
+    const header = [["日期","滞留环节","订单总数","仓责订单(是/否)","已核实(是/否)","订单号","处理方案"]];
+    const ws = XLSX.utils.aoa_to_sheet(header);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "导入模板");
+    XLSX.writeFile(wb, "积压订单导入模板.xlsx");
+}
+
+// 导出明细函数
+function exportExcel(){
+    const d=getData();if(d.length===0){alert("暂无数据");return;}
+    const ex=[["日期","滞留环节","订单总数","仓责订单","非仓责订单","已核实","订单号","处理方案","核实率"]];
+    d.forEach(i=>ex.push([i.date,i.category || '未分类',i.total,i.pending,i.processing,i.resolved,i.orderNo || '-',i.solution || '-',i.rate]));
+    const ws=XLSX.utils.aoa_to_sheet(ex);
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,"订单明细");
+    XLSX.writeFile(wb,"积压订单明细.xlsx");
+}
+
+// 清空所有数据函数
+function clearAllData(){
+    if(confirm("确定清空所有数据？")){
+        localStorage.removeItem(STORAGE_KEY);
+        loadData();updateAll();alert("已清空！");
+    }
+}
+
+// 全量更新函数
+function updateAll(){
+    updateKPI();
+    refreshDayCharts();
+    refreshWeekCharts();
+    refreshMonthCharts();
+    refreshPieChart();
+    const now=new Date();
+    document.getElementById('updateTime').innerText=now.getFullYear()+"年"+(now.getMonth()+1).toString().padStart(2,0)+"月"+now.getDate().toString().padStart(2,0)+"日 "+now.getHours().toString().padStart(2,0)+":"+now.getMinutes().toString().padStart(2,0)+":"+now.getSeconds().toString().padStart(2,0);
+}
+
+// ✅ 核心KPI计算逻辑：仅统计当日订单数据
+function updateKPI(){
+    const currentDate = getCurrentDate();
+    const rows=document.querySelectorAll('#orderTable tr:not(.total-row)');
+    let allTotal=0,pending=0,processing=0,resolved=0;
+    
+    // 仅统计日期等于当前日期的订单
+    rows.forEach(i=>{
+        const orderDate = i.cells[0].innerText;
+        if(orderDate === currentDate){
+            allTotal+=+i.cells[2].innerText;     // 当日总积压订单
+            pending+=+i.cells[3].innerText;      // 当日仓责订单
+            processing+=+i.cells[4].innerText;   // 当日非仓责订单
+            resolved+=+i.cells[5].innerText;     // 当日已核实订单
+        }
+    });
+    
+    // 核心逻辑：当日当前总积压 = 当日总积压订单 - 当日已核实订单
+    const currentTotal = allTotal - resolved;
+    // 核实率计算：当日已核实订单 ÷ 当日总积压订单，处理分母为0
+    const rate = allTotal === 0 ? "0.0%" : ((resolved/allTotal)*100).toFixed(1)+"%";
+    
+    // 更新KPI卡片
+    document.getElementById('allTotalOrders').innerText=allTotal;
+    document.getElementById('currentTotalOrders').innerText=currentTotal;
+    document.getElementById('pendingOrders').innerText=pending;
+    document.getElementById('processingOrders').innerText=processing;
+    document.getElementById('resolvedOrders').innerText=resolved;
+    document.getElementById('resolveRate').innerText=rate;
+    
+    // 更新表格总计行（全量数据）
+    let totalAll=0,totalPending=0,totalProcessing=0,totalResolved=0;
+    rows.forEach(i=>{
+        totalAll+=+i.cells[2].innerText;
+        totalPending+=+i.cells[3].innerText;
+        totalProcessing+=+i.cells[4].innerText;
+        totalResolved+=+i.cells[5].innerText;
+    });
+    const totalRate = totalAll === 0 ? "0.0%" : ((totalResolved/totalAll)*100).toFixed(1)+"%";
+    const tr=document.querySelector('.total-row').cells;
+    tr[2].innerText=totalAll;       // 订单总数总计（全量）
+    tr[3].innerText=totalPending;    // 仓责订单总计（全量）
+    tr[4].innerText=totalProcessing; // 非仓责订单总计（全量）
+    tr[5].innerText=totalResolved;   // 已核实总计（全量）
+    tr[6].innerText='-';             // 订单号总计无意义
+    tr[7].innerText='-';             // 处理方案总计无意义
+    tr[8].innerText=totalRate;       // 核实率总计（全量）
+}
+
+// ✅ 日度图表刷新
+function refreshDayCharts(){
+    const rows=document.querySelectorAll('#orderTable tr:not(.total-row)');
+    // 按日期分组，计算每日汇总数据
+    const dateMap = new Map();
+    rows.forEach(i=>{
+        const date = i.cells[0].innerText;
+        const total = +i.cells[2].innerText;
+        const res = +i.cells[5].innerText;
+        
+        if(!dateMap.has(date)){
+            dateMap.set(date,{
+                totalAll:0,       // 每日总积压订单
+                totalResolved:0
+            });
+        }
+        const dayData = dateMap.get(date);
+        dayData.totalAll += total;
+        dayData.totalResolved += res;
+    });
+
+    // 提取去重后的日期和对应数据，按日期升序排序
+    const dateList = Array.from(dateMap.keys()).sort((a,b)=>new Date(a)-new Date(b));
+    const finishRateData = dateList.map(date=>{
+        const dayData = dateMap.get(date);
+        return dayData.totalAll === 0 ? 0 : ((dayData.totalResolved / dayData.totalAll) * 100).toFixed(1);
+    });
+    const totalAllData = dateList.map(date=>dateMap.get(date).totalAll);
+
+    // 更新日度完结率图表
+    rateDayChart.data.labels=dateList;
+    rateDayChart.data.datasets[0].data=finishRateData;
+    rateDayChart.update();
+
+    // 更新日度积压趋势图表
+    trendDayChart.data.labels=dateList;
+    trendDayChart.data.datasets[0].data=totalAllData;
+    trendDayChart.update();
+}
+
+// ✅ 周度图表刷新
+function refreshWeekCharts(){
+    const rows=document.querySelectorAll('#orderTable tr:not(.total-row)');
+    // 按周分组，计算每周汇总数据
+    const weekMap = new Map();
+    rows.forEach(i=>{
+        const dateStr = i.cells[0].innerText;
+        const date = parseDate(dateStr);
+        const year = date.getFullYear();
+        const week = getWeek(date);
+        const weekKey = `${year}年第${week}周`;
+        const total = +i.cells[2].innerText;
+        const res = +i.cells[5].innerText;
+        
+        if(!weekMap.has(weekKey)){
+            weekMap.set(weekKey,{
+                totalAll:0,       // 每周总积压订单
+                totalResolved:0,
+                sortKey: year * 100 + week // 用于排序
+            });
+        }
+        const weekData = weekMap.get(weekKey);
+        weekData.totalAll += total;
+        weekData.totalResolved += res;
+    });
+
+    // 提取去重后的周数和对应数据，按时间升序排序
+    const weekList = Array.from(weekMap.keys()).sort((a,b)=>weekMap.get(a).sortKey - weekMap.get(b).sortKey);
+    const finishRateData = weekList.map(weekKey=>{
+        const weekData = weekMap.get(weekKey);
+        return weekData.totalAll === 0 ? 0 : ((weekData.totalResolved / weekData.totalAll) * 100).toFixed(1);
+    });
+    const totalAllData = weekList.map(weekKey=>weekMap.get(weekKey).totalAll);
+
+    // 更新周度完结率图表
+    rateWeekChart.data.labels=weekList;
+    rateWeekChart.data.datasets[0].data=finishRateData;
+    rateWeekChart.update();
+
+    // 更新周度积压趋势图表
+    trendWeekChart.data.labels=weekList;
+    trendWeekChart.data.datasets[0].data=totalAllData;
+    trendWeekChart.update();
+}
+
+// ✅ 月度图表刷新
+function refreshMonthCharts(){
+    const rows=document.querySelectorAll('#orderTable tr:not(.total-row)');
+    // 按月分组，计算每月汇总数据
+    const monthMap = new Map();
+    rows.forEach(i=>{
+        const dateStr = i.cells[0].innerText;
+        const date = parseDate(dateStr);
+        const year = date.getFullYear();
+        const month = date.getMonth() + 1;
+        const monthKey = `${year}年${month}月`;
+        const total = +i.cells[2].innerText;
+        const res = +i.cells[5].innerText;
+        
+        if(!monthMap.has(monthKey)){
+            monthMap.set(monthKey,{
+                totalAll:0,       // 每月总积压订单
+                totalResolved:0,
+                sortKey: year * 100 + month // 用于排序
+            });
+        }
+        const monthData = monthMap.get(monthKey);
+        monthData.totalAll += total;
+        monthData.totalResolved += res;
+    });
+
+    // 提取去重后的月份和对应数据，按时间升序排序
+    const monthList = Array.from(monthMap.keys()).sort((a,b)=>monthMap.get(a).sortKey - monthMap.get(b).sortKey);
+    const finishRateData = monthList.map(monthKey=>{
+        const monthData = monthMap.get(monthKey);
+        return monthData.totalAll === 0 ? 0 : ((monthData.totalResolved / monthData.totalAll) * 100).toFixed(1);
+    });
+    const totalAllData = monthList.map(monthKey=>monthMap.get(monthKey).totalAll);
+
+    // 更新月度完结率图表
+    rateMonthChart.data.labels=monthList;
+    rateMonthChart.data.datasets[0].data=finishRateData;
+    rateMonthChart.update();
+
+    // 更新月度积压趋势图表
+    trendMonthChart.data.labels=monthList;
+    trendMonthChart.data.datasets[0].data=totalAllData;
+    trendMonthChart.update();
+}
+
+// 滞留环节饼图刷新
+function refreshPieChart(){
+    const list=getData();
+    const catMap={};
+    list.forEach(i=>{
+        const cat=i.category || '未分类';
+        if(!catMap[cat]) catMap[cat] = 0;
+        catMap[cat] += +i.total;
+    });
+    categoryPie.data.labels = Object.keys(catMap);
+    categoryPie.data.datasets[0].data = Object.values(catMap);
+    categoryPie.update();
+}
+</script>
+</body>
+</html>
